@@ -1,0 +1,20 @@
+/* Shell styles for running this as a standalone app. When the component is embedded in a
+   larger project, only App.css is needed — this file stays behind. */
+
+:root {
+  color-scheme: dark;
+  font-family: "Segoe UI", system-ui, -apple-system, sans-serif;
+  line-height: 1.6;
+}
+
+* { box-sizing: border-box; }
+
+html, body, #root { min-height: 100%; }
+
+body {
+  margin: 0;
+  background: radial-gradient(1200px 600px at 20% -10%, #16233d 0%, #0b1120 60%);
+  color: #e2e8f5;
+}
+
+button, input { font: inherit; }
