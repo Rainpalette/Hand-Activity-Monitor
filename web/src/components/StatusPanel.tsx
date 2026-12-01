@@ -43,6 +43,7 @@ export function StatusPanel({
   const {
     status, motion, focusRatio, absentShare, totals, elapsed, history, state,
     translation, articulation, thumbShare, phoneHeld, phoneScore, phoneDebug, phoneRuns,
+    trackingGlitches,
   } = snapshot;
   const running = phase === 'running';
   const calibrating = calibration.phase === 'idle' || calibration.phase === 'work';
@@ -102,6 +103,11 @@ export function StatusPanel({
           <input type="checkbox" checked={config.detectPhone}
                  onChange={(e) => patch({ detectPhone: e.target.checked })} />
           Phone detection
+        </label>
+        <label className="ham-switch">
+          <input type="checkbox" checked={config.facing === 'environment'}
+                 onChange={(e) => patch({ facing: e.target.checked ? 'environment' : 'user' })} />
+          Rear camera
         </label>
       </div>
 
@@ -313,6 +319,15 @@ export function StatusPanel({
             ? `Across the whole session, ${pct(totals.active / seen)} of hand-visible time was moving · right now ${LIVE_TEXT[state]}`
             : 'Put your hand in frame to start counting'}
         </p>
+        {trackingGlitches > 0 && (
+          <p className="ham-card__warn">
+            {trackingGlitches} frame{trackingGlitches === 1 ? '' : 's'} discarded: hand tracking
+            broke up. Hands are matched to the previous frame by proximity, and a match that
+            implies an impossible speed is thrown away rather than reported as motion. A number
+            that keeps climbing means the two hands are too close or too occluded to track
+            apart — move them apart or turn the camera.
+          </p>
+        )}
       </section>
 
       <section className="ham-card">

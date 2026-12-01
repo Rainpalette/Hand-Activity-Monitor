@@ -25,3 +25,5 @@ dist-ssr
 
 # MediaPipe wasm (由 npm run copy-wasm 生成)
 public/mediapipe/
+
+.claude/settings.local.json

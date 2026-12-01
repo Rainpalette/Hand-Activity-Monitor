@@ -210,6 +210,94 @@ describe('hysteresis and minimum dwell', () => {
   });
 });
 
+describe('tracking two hands', () => {
+  /** Our fixture hand is about 116px across, so 130px apart means "adjacent but separate". */
+  const GAP = 130;
+  /**
+   * Step at the frame rate where this actually bit: 17fps. It matters. A label swap across
+   * a 130px gap implies 19 palm widths per second there, which sits *below* MAX_TRACK_SPEED,
+   * so the speed guard cannot save us and only correct matching can. At 30fps the same swap
+   * implies 34, the guard catches it, and the test would prove nothing.
+   */
+  const SLOW_DT = 1 / 17;
+  const shift = (pts: Point[], dx: number): Point[] => pts.map((p) => ({ x: p.x + dx, y: p.y + dy(0) }));
+  const dy = (v: number) => v;
+
+  const runPair = (
+    frames: Point[][],
+    labelsOf: (i: number) => [string, string],
+    offsetOf: (i: number) => number = () => GAP,
+  ) => {
+    const meter = new MotionMeter(defaultConfig.smooth, defaultConfig.percentile, 'percentile');
+    const values: number[] = [];
+    let t = 0;
+    frames.forEach((pts, i) => {
+      t += SLOW_DT;
+      const [la, lb] = labelsOf(i);
+      meter.update(
+        [
+          { label: la, points: pts },
+          { label: lb, points: shift(pts, offsetOf(i)) },
+        ],
+        t,
+      );
+      values.push(meter.value);
+    });
+    return { value: settled(values), glitches: meter.glitches };
+  };
+
+  const stillBaseline = () => {
+    const meter = new MotionMeter(defaultConfig.smooth, defaultConfig.percentile, 'percentile');
+    const values: number[] = [];
+    let t = 0;
+    for (const points of framesOf(SCENARIOS.still, 90)) {
+      t += DT;
+      meter.update([{ label: 'Right', points }], t);
+      values.push(meter.value);
+    }
+    return settled(values);
+  };
+
+  it('swapping handedness labels does not read as motion', () => {
+    // The bug this guards: identity used to key off MediaPipe's handedness label, which
+    // flips between frames when two hands are adjacent. Hand A's old position then got
+    // differenced against hand B's new one, reporting the gap *between* the hands as
+    // movement — measured at 9.7 palm widths per second while the hands were holding still.
+    const frames = framesOf(SCENARIOS.still, 90);
+    const swapped = runPair(frames, (i) => (i % 2 ? ['Left', 'Right'] : ['Right', 'Left']));
+    expect(swapped.value).toBeLessThan(stillBaseline() * 1.5);
+    // Nothing was discarded: proximity matched them correctly, the speed guard never fired.
+    expect(swapped.glitches).toBe(0);
+  });
+
+  it('two hands sharing one label are still tracked apart', () => {
+    // Side-on, the classifier loses the thumb cue and can label both hands the same way.
+    const frames = framesOf(SCENARIOS.still, 90);
+    const sameLabel = runPair(frames, () => ['Right', 'Right']);
+    expect(sameLabel.value).toBeLessThan(stillBaseline() * 1.5);
+  });
+
+  it('still reports motion when a hand actually moves', () => {
+    const moving = runPair(framesOf(SCENARIOS.waving, 90), () => ['Right', 'Left']);
+    expect(moving.value).toBeGreaterThan(stillBaseline() * 3);
+  });
+
+  it('discards an impossible jump instead of reporting it as motion', () => {
+    // One hand leaving while another enters elsewhere would otherwise be paired up.
+    const frames = framesOf(SCENARIOS.still, 10);
+    const meter = new MotionMeter(defaultConfig.smooth, defaultConfig.percentile, 'percentile');
+    meter.update([{ label: 'Right', points: frames[0]! }], DT);
+    meter.update([{ label: 'Right', points: shift(frames[1]!, 5000) }], DT * 2);
+    expect(meter.glitches).toBe(1);
+    expect(meter.value).toBe(0); // nothing measurable was recorded
+  });
+
+  it('counts no glitches during ordinary two-hand use', () => {
+    const ordinary = runPair(framesOf(SCENARIOS.typing, 90), () => ['Right', 'Left']);
+    expect(ordinary.glitches).toBe(0);
+  });
+});
+
 describe('formatDuration', () => {
   it('pads to mm:ss', () => {
     expect(formatDuration(0)).toBe('00:00');

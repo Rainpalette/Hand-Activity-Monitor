@@ -90,6 +90,8 @@ export interface Snapshot {
   phoneDebug: PhoneDebugEntry[];
   /** How many object detections have run — 0 means the detection loop never fired. */
   phoneRuns: number;
+  /** Frames dropped because hand tracking broke up (hands too close, heavy occlusion). */
+  trackingGlitches: number;
   /** Motion-strength history, sampled at ~10Hz, for the sparkline. */
   history: number[];
 }
@@ -112,6 +114,7 @@ const emptySnapshot: Snapshot = {
   phoneScore: 0,
   phoneDebug: [],
   phoneRuns: 0,
+  trackingGlitches: 0,
   history: [],
 };
 
@@ -303,7 +306,11 @@ export function useHandActivity() {
     setError(null);
     try {
       const stream = await navigator.mediaDevices.getUserMedia({
-        video: { width: { ideal: 960 }, height: { ideal: 540 }, facingMode: 'user' },
+        video: {
+          width: { ideal: 960 },
+          height: { ideal: 540 },
+          facingMode: configRef.current.facing,
+        },
         audio: false,
       });
       streamRef.current = stream;
@@ -551,6 +558,7 @@ export function useHandActivity() {
             phoneScore: phoneTracker.score,
             phoneDebug: phoneDebugRef.current,
             phoneRuns: phoneRunsRef.current,
+            trackingGlitches: meter.glitches,
             history: [...history],
           });
           if (cal.phase === 'idle' || cal.phase === 'work') {
@@ -637,6 +645,54 @@ export function useHandActivity() {
   const clearHistory = useCallback(() => {
     setRecords(clearRecords());
   }, []);
+
+  /**
+   * Swap the camera without tearing the session down. The landmarker and the session stats
+   * survive; only the per-hand tracking history is dropped, since the view just changed
+   * completely and differencing across that would be meaningless.
+   */
+  useEffect(() => {
+    if (phase !== 'running') return;
+    const stream = streamRef.current;
+    const track = stream?.getVideoTracks()[0];
+    const current = track?.getSettings().facingMode;
+    if (!track || current === config.facing) return;
+
+    let cancelled = false;
+    void (async () => {
+      try {
+        const next = await navigator.mediaDevices.getUserMedia({
+          video: {
+            width: { ideal: 960 },
+            height: { ideal: 540 },
+            facingMode: config.facing,
+          },
+          audio: false,
+        });
+        if (cancelled) {
+          next.getTracks().forEach((t) => t.stop());
+          return;
+        }
+        stream?.getTracks().forEach((t) => t.stop());
+        streamRef.current = next;
+        const video = videoRef.current;
+        if (video) {
+          video.srcObject = next;
+          await video.play();
+        }
+        const now = performance.now() / 1000;
+        meterRef.current.reset();
+        filterRef.current.reset();
+        gateRef.current.reset(now);
+        lastVideoTimeRef.current = -1;
+      } catch (err) {
+        setError(describeError(err));
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [config.facing, phase]);
 
   useEffect(
     () => () => {

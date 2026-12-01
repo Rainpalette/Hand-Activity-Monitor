@@ -30,6 +30,8 @@ React + TypeScript + MediaPipe. The app lives in [`web/`](web/).
 
 - **Node 20.19+** (Vite 8 requires it; Node 24 is what this was developed on)
 - A **webcam**
+- Any OS — Windows, macOS or Linux. The only platform-specific commands in this
+  README are the two build variants below.
 - A current browser — Chrome, Edge or Firefox. `getUserMedia` needs HTTPS, or `localhost`,
   which is why local development works out of the box.
 - Network access on first run: two models are fetched from Google's CDN (hand landmarker
@@ -38,7 +40,7 @@ React + TypeScript + MediaPipe. The app lives in [`web/`](web/).
 
 ## Run locally
 
-```powershell
+```bash
 cd web
 npm install
 npm run dev
@@ -59,7 +61,7 @@ hand completely still for the first half, then type or write as you normally wou
 
 ## Development
 
-```powershell
+```bash
 npm run check   # typecheck + lint + 57 tests
 npm test        # tests only
 npm run build   # production build into dist/
@@ -67,7 +69,13 @@ npm run build   # production build into dist/
 
 To deploy under a sub-path (a GitHub Pages project site is `user.github.io/<repo>/`):
 
+```bash
+# macOS / Linux
+VITE_BASE=/<repo>/ npm run build
+```
+
 ```powershell
+# Windows PowerShell
 $env:VITE_BASE="/<repo>/"; npm run build
 ```
 

@@ -50,6 +50,7 @@ export default function App() {
           snapshot={snapshot}
           calibration={calibration}
           calibrated={calibrated}
+          mirrored={config.facing === 'user'}
           error={error}
           onStart={() => void start()}
           onCalibrate={startCalibration}

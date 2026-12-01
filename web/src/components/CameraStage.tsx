@@ -19,6 +19,8 @@ interface Props {
   calibration: CalibrationState;
   /** Whether the current metric has been calibrated; drives the call to action below. */
   calibrated: boolean;
+  /** Front camera: mirror the view. Rear camera: do not — it points away from you. */
+  mirrored: boolean;
   error: string | null;
   onStart: () => void;
   onCalibrate: () => void;
@@ -26,9 +28,10 @@ interface Props {
 }
 
 export function CameraStage({
-  videoRef, canvasRef, phase, snapshot, calibration, calibrated, error,
+  videoRef, canvasRef, phase, snapshot, calibration, calibrated, mirrored, error,
   onStart, onCalibrate, onCancelCalibration,
 }: Props) {
+  const mediaClass = `ham-stage__media${mirrored ? ' ham-stage__media--mirror' : ''}`;
   const { status, hands, fps, motion, state } = snapshot;
   const running = phase === 'running';
   const calibrating = calibration.phase === 'idle' || calibration.phase === 'work';
@@ -40,8 +43,8 @@ export function CameraStage({
 
   return (
     <div className="ham-stage">
-      <video ref={videoRef} className="ham-stage__media" playsInline muted />
-      <canvas ref={canvasRef} className="ham-stage__media ham-stage__canvas" />
+      <video ref={videoRef} className={mediaClass} playsInline muted />
+      <canvas ref={canvasRef} className={`${mediaClass} ham-stage__canvas`} />
 
       {running && !calibrating && (
         <div className="ham-stage__badge" style={{ borderColor: status.color }}>

@@ -15,4 +15,9 @@ npm-debug.log*
 .idea/
 .DS_Store
 *.swp
-
+# Kept out of the repository on purpose: the engineering notes and the change log live
+# with the team, not in the public tree. .gitignore does not evict anything already staged
+# or tracked, so these also had to be unstaged once.
+docs/internal/
+.claude/
+web/READMEtemp.md

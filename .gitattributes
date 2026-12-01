@@ -1,0 +1,12 @@
+# Normalize line endings: files are stored with LF in the repository and checked out
+# with the platform's convention. Without this, a Windows teammate with core.autocrlf=false
+# can commit CRLF and every later diff shows the whole file as changed.
+* text=auto eol=lf
+
+# Binary assets must never be touched
+*.png binary
+*.jpg binary
+*.svg text eol=lf
+*.wasm binary
+*.tflite binary
+*.task binary

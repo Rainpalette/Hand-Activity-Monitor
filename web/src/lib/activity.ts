@@ -9,8 +9,8 @@
  *
  * There are two ways to compute motion strength; see MotionMetric.
  */
-import { distance, palmSize, percentileSorted } from './geometry';
-import { decompose } from './decompose';
+import { centroid, distance, palmSize, percentileSorted } from './geometry';
+import { PALM_IDX, decompose } from './decompose';
 import type { Decomposed } from './decompose';
 
 export type { Point } from './geometry';
@@ -76,6 +76,12 @@ export interface ActivityConfig {
   minDwell: number;
   /** Whether to run the One Euro filter on the landmarks. */
   filter: boolean;
+  /**
+   * Which camera to use. 'user' is the front/selfie camera, 'environment' the rear one.
+   * On a phone the rear camera is usually what you want for watching your own hands, and
+   * it must not be mirrored — mirroring only makes sense for a camera pointed at you.
+   */
+  facing: 'user' | 'environment';
   /** Whether phone detection is on (costs roughly 13% of the frame budget; see phone.ts). */
   detectPhone: boolean;
   /** Score cutoff for phone detection. The model side is set very low (0.15); this is tunable live. */
@@ -89,6 +95,17 @@ export interface ActivityConfig {
  * below threshold x 0.85. A single threshold flaps endlessly near the line.
  */
 export const HYSTERESIS = 0.15;
+
+/**
+ * Hands are matched to the previous frame by proximity, but a match that implies a speed
+ * above this (palm widths per second) is rejected as a tracking glitch rather than reported
+ * as motion. Real motion stays far below it: a fast wave is roughly 15.
+ *
+ * This catches the case proximity alone cannot — one hand leaving the frame while another
+ * enters elsewhere on the same frame, which would otherwise be paired up and read as a
+ * giant jump.
+ */
+export const MAX_TRACK_SPEED = 25;
 
 /**
  * These default thresholds are only a **fallback**, not usable values.
@@ -109,6 +126,7 @@ export const defaultConfig: ActivityConfig = {
   absentGrace: 0.3,
   minDwell: 0.5,
   filter: true,
+  facing: 'user',
   detectPhone: true,
   phoneMinScore: 0.3,
   phoneRequireHeld: true,
@@ -137,12 +155,19 @@ export class MotionMeter {
   rotation = 0;
   thumbShare = 0;
 
+  /**
+   * How many frames were discarded because the matched displacement was impossible.
+   * Sitting above zero means hand tracking is breaking up (two hands too close, heavy
+   * occlusion), not that the person is moving.
+   */
+  glitches = 0;
+
   private smooth: number;
   private percentile: number;
   private metric: MotionMetric;
   private thrT = 0.35;
   private thrA = 0.16;
-  private prev = new Map<string, { points: Point[]; t: number }>();
+  private prev: { points: Point[]; t: number; at: Point }[] = [];
 
   constructor(smooth: number, percentile = 0.75, metric: MotionMetric = 'decomposed') {
     this.smooth = smooth;
@@ -170,16 +195,51 @@ export class MotionMeter {
   /** @param now seconds */
   update(hands: TrackedHand[], now: number): number {
     const scored: { strength: number; parts: Decomposed | null }[] = [];
-    const seen = new Set<string>();
+    const current = hands.map((hand) => ({ hand, at: centroid(hand.points, PALM_IDX) }));
 
-    for (const hand of hands) {
-      seen.add(hand.label);
-      const prev = this.prev.get(hand.label);
-      this.prev.set(hand.label, { points: hand.points, t: now });
+    /**
+     * Match each hand to one from the previous frame by palm-centroid proximity.
+     *
+     * Identity used to key off MediaPipe's handedness label, which breaks exactly when two
+     * hands are adjacent: the classifier flips Left/Right between frames (and side-on it
+     * loses the thumb cue it relies on), so hand A's old position got differenced against
+     * hand B's new one. That reads as the distance *between* the hands — measured at 17fps
+     * with hands one palm apart, a noise floor of 9.7 palm widths per second while holding
+     * still. Proximity cannot swap like that: a hand does not travel to where the other one
+     * was within a single frame.
+     *
+     * Greedy over the sorted pairs is exact for the two-hand case and good enough beyond it.
+     */
+    const pairs: { pi: number; ci: number; d: number }[] = [];
+    for (let pi = 0; pi < this.prev.length; pi += 1) {
+      for (let ci = 0; ci < current.length; ci += 1) {
+        pairs.push({ pi, ci, d: distance(this.prev[pi]!.at, current[ci]!.at) });
+      }
+    }
+    pairs.sort((a, b) => a.d - b.d);
+    const matchOf = new Array<number>(current.length).fill(-1);
+    const takenPrev = new Set<number>();
+    const takenCur = new Set<number>();
+    for (const pair of pairs) {
+      if (takenPrev.has(pair.pi) || takenCur.has(pair.ci)) continue;
+      takenPrev.add(pair.pi);
+      takenCur.add(pair.ci);
+      matchOf[pair.ci] = pair.pi;
+    }
+
+    for (let ci = 0; ci < current.length; ci += 1) {
+      const hand = current[ci]!.hand;
+      const prev = matchOf[ci] >= 0 ? this.prev[matchOf[ci]!] : undefined;
       if (!prev || prev.points.length !== hand.points.length) continue;
 
       const dt = now - prev.t;
       if (dt <= 1e-3 || dt > 0.5) continue; // too long a gap, the displacement is not trustworthy
+
+      // A match this fast is tracking breaking up, not a person moving
+      if (distance(prev.at, current[ci]!.at) / palmSize(hand.points) / dt > MAX_TRACK_SPEED) {
+        this.glitches += 1;
+        continue;
+      }
 
       if (this.metric === 'decomposed') {
         const parts = decompose(prev.points, hand.points, dt);
@@ -200,9 +260,9 @@ export class MotionMeter {
       }
     }
 
-    for (const label of [...this.prev.keys()]) {
-      if (!seen.has(label)) this.prev.delete(label); // forget hands that are gone
-    }
+    // Only hands seen this frame carry history forward; one that vanishes loses its past,
+    // so it cannot be differenced against a stale position when it returns.
+    this.prev = current.map((c) => ({ points: c.hand.points, t: now, at: c.at }));
 
     const s = this.smooth;
     if (scored.length) {
@@ -226,7 +286,8 @@ export class MotionMeter {
   }
 
   reset() {
-    this.prev.clear();
+    this.prev = [];
+    this.glitches = 0;
     this.value = 0;
     this.raw = 0;
     this.translation = 0;

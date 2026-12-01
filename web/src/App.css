@@ -68,8 +68,10 @@
   width: 100%;
   height: 100%;
   object-fit: cover;
-  transform: scaleX(-1); /* mirrored, like looking in a mirror */
 }
+/* Only the front camera gets mirrored; a rear camera points away from you, so mirroring it
+   would make the preview disagree with reality. */
+.ham-stage__media--mirror { transform: scaleX(-1); }
 .ham-stage__canvas { pointer-events: none; }
 
 .ham-stage__badge {
